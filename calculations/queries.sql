@@ -316,3 +316,34 @@ left join product_category_name_translation pcnt on pcnt.product_category_name =
 left join order_reviews o_r on o_r.order_id =o.order_id)
 select product_category_name_english as category, round(avg(review_score),2) as avg_stars from orders_stars
 group by product_category_name_english
+
+-- name: delivery_states
+with first_order as(select customer_unique_id, customer_id, customer_state, order_purchase_timestamp, date_trunc('month',order_purchase_timestamp)::date as cohort from (
+select customer_unique_id, c.customer_id, customer_state, order_purchase_timestamp, row_number() over(partition by customer_unique_id order by order_purchase_timestamp) as order_rank from orders o
+join customers c on c.customer_id=o.customer_id
+where order_status='delivered')
+where order_rank=1
+and order_purchase_timestamp + interval '30 days'<=date '2018-10-17')
+select customer_state, round(avg(o.order_delivered_customer_date::date-o.order_purchase_timestamp::date),2) as delivery, count(*) as orders from first_order fo
+join orders o on o.customer_id=fo.customer_id
+group by customer_state
+
+-- name: delivery_states_returned
+with first_order as(select customer_unique_id, customer_id, customer_state, order_purchase_timestamp, date_trunc('month',order_purchase_timestamp)::date as cohort from (
+select customer_unique_id, c.customer_id, customer_state, order_purchase_timestamp, row_number() over(partition by customer_unique_id order by order_purchase_timestamp) as order_rank from orders o
+join customers c on c.customer_id=o.customer_id
+where order_status='delivered')
+where order_rank=1
+and order_purchase_timestamp + interval '30 days'<=date '2018-10-17'),
+returned as(select fo.customer_unique_id, order_purchase_timestamp, fo.customer_id, customer_state  from first_order fo
+where customer_unique_id in (select customer_unique_id from orders o
+join customers c on c.customer_id=o.customer_id
+where o.order_purchase_timestamp::date> fo.order_purchase_timestamp::date
+and o.order_purchase_timestamp<=fo.order_purchase_timestamp+interval '30 days'
+and order_status='delivered'))
+select customer_state, round(avg(o.order_delivered_customer_date::date-o.order_purchase_timestamp::date),2) as delivery, count(*) as orders from returned re
+join orders o on o.customer_id=re.customer_id
+group by customer_state
+
+
+
